@@ -1,20 +1,19 @@
 #!/bin/bash
 
-# Configuration
 FE_PORT=8081
 SPRING_LOG="gradle_output.log"
 MAX_WAIT_SECONDS=120
 
-# Function to check if port is available
+# Function to check if port is available (Windows netstat)
 is_port_available() {
-    ! ss -tna | grep "LISTEN" | grep -q ":$1 "
+    ! netstat -ano | grep LISTENING | grep -q ":$1"
 }
 
-# Function to wait for Spring Boot to be ready
+# Function to wait for Spring Boot to be ready (Windows netstat)
 wait_for_spring_boot() {
     local attempt=0
     echo "Waiting for Spring Boot to start..."
-    while ! ss -tna | grep "LISTEN" | grep -q ":$FE_PORT "; do
+    while ! netstat -ano | grep LISTENING | grep -q ":$FE_PORT"; do
         if [ $attempt -ge $MAX_WAIT_SECONDS ]; then
             echo "Timeout waiting for Spring Boot to start"
             return 1
@@ -45,12 +44,10 @@ cleanup() {
         kill $SPRING_PID 2>/dev/null || true
     fi
 
-    # Kill any process on the frontend port
-    if command -v lsof &>/dev/null; then
-        lsof -ti tcp:$FE_PORT | xargs kill 2>/dev/null || true
-    else
-        fuser -k ${FE_PORT}/tcp 2>/dev/null || true
-    fi
+    # Kill any process on the frontend port (Windows)
+    for pid in $(netstat -ano | grep LISTENING | grep ":$FE_PORT" | awk '{print $5}' | sort | uniq); do
+        taskkill //PID $pid //F 2>/dev/null || true
+    done
 
     # Stop Gradle daemon
     ./gradlew --stop 2>/dev/null || true
@@ -59,37 +56,27 @@ cleanup() {
     rm -f "$SPRING_LOG"
 }
 
-# Set up cleanup on script exit
 trap cleanup EXIT
 
-# Initial cleanup
 cleanup
-sleep 2  # Give the system time to release the port
+sleep 2
 
-# Ensure port is available
 if ! is_port_available $FE_PORT; then
     echo "Port $FE_PORT is already in use"
     exit 1
 fi
 
-# Start Spring Boot
 echo "Starting Spring Boot..."
 ./gradlew bootRun > "$SPRING_LOG" 2>&1 &
 SPRING_PID=$!
 export SPRING_PID
 
-# Wait for Spring Boot to be ready
 if ! wait_for_spring_boot; then
     echo "Failed to start Spring Boot"
     exit 1
 fi
 
-# Run tests
 cd assessment || exit 1
-
-# Run the tests
-python3 tests.py
+python tests.py
 TEST_EXIT_CODE=$?
-
-# Exit with test result
 exit $TEST_EXIT_CODE

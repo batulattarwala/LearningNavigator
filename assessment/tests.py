@@ -21,6 +21,7 @@ import copy
 client = APIClient()
 assertions = TestAssertions()
 
+
 # Create deep copies of the test data to avoid modifying the originals
 student_data = copy.deepcopy(STUDENT)
 subject_data = copy.deepcopy(SUBJECT)
